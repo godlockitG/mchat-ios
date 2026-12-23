@@ -442,7 +442,7 @@ private struct CameraPreviewView: UIViewRepresentable {
     final class HostView: UIView {
         override func layoutSubviews() {
             super.layoutSubviews()
-            sublayers?.forEach { $0.frame = bounds }
+            layer.sublayers?.forEach { $0.frame = bounds }
         }
     }
 
