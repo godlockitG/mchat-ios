@@ -174,7 +174,7 @@ struct ChatsView: View {
             if e.status == 401 { return }
             if showError { error = e.message }
         } catch {
-            if showError { error = userMessage(error) }
+            if showError { self.error = userMessage(error) }
         }
     }
 }

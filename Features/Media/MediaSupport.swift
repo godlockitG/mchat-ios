@@ -18,9 +18,9 @@ struct AnimatedWebImage: View {
 
     var body: some View {
         WebImage(url: url, isAnimating: $isAnimating)
+            .customLoopCount(playOnce ? 1 : 0)
             .resizable()
             .aspectRatio(contentMode: contentMode)
-            .customLoopCount(playOnce ? 1 : 0)
             .onAppear { isAnimating = true }
             .onDisappear { isAnimating = false }
     }

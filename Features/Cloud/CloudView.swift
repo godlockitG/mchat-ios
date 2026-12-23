@@ -416,7 +416,7 @@ struct CloudView: View {
                 error = e.message
             }
         } catch {
-            error = userMessage(error)
+            self.error = userMessage(error)
         }
         loading = false
     }

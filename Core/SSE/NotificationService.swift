@@ -70,7 +70,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         notifiedSet.insert(messageId)
         notifiedIds.append(messageId)
         if notifiedIds.count > 1000 {
-            let old = notifiedIds.removeFirst(200)
+            let old = Array(notifiedIds.prefix(200))
+            notifiedIds.removeFirst(200)
             notifiedSet.subtract(old)
         }
         return true

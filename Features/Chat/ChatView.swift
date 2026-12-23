@@ -367,7 +367,7 @@ struct ChatView: View {
             } catch let e as APIError {
                 if e.status != 401 { error = e.message }
             } catch {
-                error = userMessage(error)
+                self.error = userMessage(error)
             }
         }
     }
