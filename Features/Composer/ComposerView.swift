@@ -446,12 +446,12 @@ private struct CameraPreviewView: UIViewRepresentable {
         }
     }
 
-    final class Coordinator {
+    final class PreviewCoordinator {
         let layer: AVCaptureVideoPreviewLayer
         init(layer: AVCaptureVideoPreviewLayer) { self.layer = layer }
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(layer: layer) }
+    func makeCoordinator() -> PreviewCoordinator { PreviewCoordinator(layer: layer) }
 
     func makeUIView(context: Context) -> HostView {
         let view = HostView()
@@ -469,7 +469,7 @@ private struct CameraPreviewView: UIViewRepresentable {
         layer.frame = uiView.bounds
     }
 
-    static func dismantleUIView(_ uiView: HostView, coordinator: Coordinator) {
+    static func dismantleUIView(_ uiView: HostView, coordinator: PreviewCoordinator) {
         if coordinator.layer.superlayer === uiView.layer {
             coordinator.layer.removeFromSuperlayer()
         }

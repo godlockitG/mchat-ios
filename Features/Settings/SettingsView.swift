@@ -4,7 +4,7 @@ import PhotosUI
 
 /// Настройки одним экраном (без вкладки-меню), как в Android 3.2:
 /// профиль, внешний вид, календарь, уведомления, ntfy, 2FA, сессии, API-токены,
-/// обновление приложения, админ-панель и выход.
+/// обновление приложения, выход.
 struct SettingsView: View {
     @EnvironmentObject private var app: AppState
 
