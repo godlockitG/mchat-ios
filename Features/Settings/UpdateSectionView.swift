@@ -43,10 +43,10 @@ struct UpdateSectionView: View {
                         .font(appFont(app.appearance.font, size: 13))
                         .foregroundColor(p.fg)
                 }
-                GradientButton(title: "Открыть страницу обновления", systemImage: "safari") {
+                GradientButton(title: "Обновить", systemImage: "arrow.down.circle") {
                     openUpdate()
                 }
-                Text("На iOS установка идёт только по HTTPS-ссылке (TestFlight / App Store / сайт); APK не устанавливается. Для iOS-релиза номер сборки в манифесте должен быть больше \(current.code).")
+                Text("На iOS: если в манифесте ссылка на IPA — приложение скачается, проверит размер и SHA-256 и откроется список действий для установки (Sideloadly/другой способ). APK открывается в браузере; TestFlight/App Store — по ссылке.")
                     .font(appFont(app.appearance.font, size: 11))
                     .foregroundColor(p.muted)
             } else if checked && error == nil {
@@ -102,9 +102,61 @@ struct UpdateSectionView: View {
         }
         if url.pathExtension.lowercased() == "apk" {
             note = "В манифесте сейчас ссылка на Android APK — на iOS она не устанавливается. Открыта страница в браузере; для iOS нужна ссылка TestFlight/App Store."
+            UIApplication.shared.open(url)
+        } else if url.pathExtension.lowercased() == "ipa" {
+            installUpdate(info: info, url: url)
         } else {
             note = "Открываем ссылку в браузере…"
+            UIApplication.shared.open(url)
         }
-        UIApplication.shared.open(url)
+    }
+
+    private func installUpdate(info: UpdateInfo, url: URL) {
+        guard !checking else { return }
+        checking = true
+        error = nil
+        Task {
+            do {
+                let (data, response) = try await URLSession.shared.data(from: url)
+                guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                    throw NSError(domain: "Updater",
+                                   code: http?.statusCode ?? -1,
+                                   userInfo: [NSLocalizedDescriptionKey:
+                                     "Сервер вернул HTTP \(http?.statusCode ?? 0)"])
+                }
+                guard data.count == info.size else {
+                    throw NSError(domain: "Updater", code: 0,
+                                   userInfo: [NSLocalizedDescriptionKey:
+                                     "Размер файла (\(data.count) байт) не совпадает с манифестом (\(info.size) байт)"])
+                }
+                let digest = try sha256Hex(data: data)
+                guard digest == info.sha256 else {
+                    throw NSError(domain: "Updater", code: 0,
+                                   userInfo: [NSLocalizedDescriptionKey: "SHA-256 файла не совпадает с манифестом"])
+                }
+                let path = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("mchat-update-\(info.versionCode).ipa")
+                try data.write(to: path)
+                presentShareSheet(path: path, versionName: info.versionName)
+            } catch {
+                self.error = error.localizedDescription
+            }
+            checking = false
+        }
+    }
+
+    private func presentShareSheet(path: URL, versionName: String) {
+        let activity = UIActivityViewController(activityItems: [path], applicationActivities: nil)
+        if let root = topViewController() {
+            root.present(activity, animated: true)
+        }
+    }
+
+    private func topViewController() -> UIViewController? {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first(where: { $0.isKeyWindow })?
+            .rootViewController
     }
 }
