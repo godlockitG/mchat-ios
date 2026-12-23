@@ -16,19 +16,21 @@ Write-Host "=== MChat: установка на iPhone с Windows ===" -Foregroun
 
 # 1. Apple Mobile Device Service (usbmuxd) — без него Windows не видит iPhone.
 $svc = Get-Service -Name "Apple Mobile Device Service" -ErrorAction SilentlyContinue
-$appleOk = $false
+$appleOk = ($svc -and $svc.Status -eq "Running") -or [bool](Get-Process -Name "AppleMobileDeviceProcess" -ErrorAction SilentlyContinue)
 if ($svc) {
-    $appleOk = $true
     Write-Host "[ok] Apple Mobile Device Service: $($svc.Status)"
+} elseif ($appleOk) {
+    Write-Host "[ok] Apple Devices запущен (AppleMobileDeviceProcess)"
 } else {
-    Write-Host "[!] Нет Apple Mobile Device Service (Apple Devices)." -ForegroundColor Yellow
-    Write-Host "    Установите из Microsoft Store: Apple Devices (или iTunes для Windows)."
+    Write-Host "[!] Apple Devices / Apple Mobile Device Service не запущен." -ForegroundColor Yellow
+    Write-Host "    Установите/откройте Apple Devices из Microsoft Store (или iTunes для Windows)."
 }
 
 # 2. Sideloadly
 $sideloadly = @(
     "${env:ProgramFiles}\Sideloadly\Sideloadly.exe",
     "${env:ProgramFiles(x86)}\Sideloadly\Sideloadly.exe",
+    "$env:LOCALAPPDATA\Sideloadly\sideloadly.exe",
     "$env:LOCALAPPDATA\Programs\Sideloadly\Sideloadly.exe"
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $sideloadly) {

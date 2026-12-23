@@ -231,8 +231,8 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         g.setTranslation(.zero, in: self)
     }
 
-    override func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                                    shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === wheelPan || other === wheelPan { return true }
         return false
     }
