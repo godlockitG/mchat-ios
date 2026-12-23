@@ -269,7 +269,7 @@ func calendarGridCells(month yyyymm: String) -> [String?] {
 func detectImageMime(_ data: Data) -> String? {
     let bytes = [UInt8](data.prefix(16))
     if bytes.count >= 3, bytes[0] == 0xFF, bytes[1] == 0xD8, bytes[2] == 0xFF { return "image/jpeg" }
-    if bytes.count >= 8, bytes[0] == 0x89, bytes[1] == 0x50, bytes[2] == 0x4E, bytes[3] == 0x47 { return "image/png" }
+    if bytes.count >= 4, bytes[0] == 0x89, bytes[1] == 0x50, bytes[2] == 0x4E, bytes[3] == 0x47 { return "image/png" }
     if bytes.count >= 6 {
         let gif = String(bytes: bytes[0..<6], encoding: .ascii)
         if gif == "GIF87a" || gif == "GIF89a" { return "image/gif" }

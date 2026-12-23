@@ -58,8 +58,11 @@ func normalizeStickerOrder(current: [String], packs: [StickerPack]) -> [String] 
         .sorted { $0.position > $1.position }
         .map { "pack:\($0.id)" }
     let missingBuiltins = builtin.filter { !saved.contains($0) }
+    // Новые наборы → сохранённые наборы → сохранённые категории → недостающие встроенные.
+    // Наборы всегда выше категорий, как в Android/вебе.
     var out: [String] = []
-    for key in missingPacks + saved + missingBuiltins where !out.contains(key) {
+    let savedPacks = saved.filter { $0.hasPrefix("pack:") }
+    for key in missingPacks + savedPacks + saved + missingBuiltins where !out.contains(key) {
         out.append(key)
     }
     return out
