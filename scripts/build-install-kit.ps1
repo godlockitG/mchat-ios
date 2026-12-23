@@ -28,6 +28,13 @@ try {
         $in = [IO.File]::OpenRead($f.FullName)
         try { $out = $entry.Open(); $in.CopyTo($out); $out.Dispose() } finally { $in.Dispose() }
     }
+    # Готовый неподписанный IPA (если уже собран) — чтобы kit можно было ставить сразу.
+    $ipa = Join-Path $root "dist\MChat.ipa"
+    if (Test-Path $ipa) {
+        $entry = $zip.CreateEntry("mchat-ios/dist/MChat.ipa", [IO.Compression.CompressionLevel]::Optimal)
+        $in = [IO.File]::OpenRead($ipa)
+        try { $out = $entry.Open(); $in.CopyTo($out); $out.Dispose() } finally { $in.Dispose() }
+    }
 } finally { $zip.Dispose() }
 $mb = [math]::Round((Get-Item $OutFile).Length / 1KB, 1)
 Write-Host "Готово: $OutFile ($mb КБ)"
