@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 import PhotosUI
 import UniformTypeIdentifiers
 
@@ -45,6 +46,9 @@ struct ComposerView: View {
         VStack(spacing: 0) {
             if let r = replyTo { replyBar(r, p) }
             if !picked.isEmpty { pickedStrip(p) }
+            if recorder.isRecording && recorder.mode == .video, let layer = recorder.previewLayer {
+                videoNotePreview(layer, p)
+            }
             if recorder.isRecording { recordingBar(p) }
             if p.isAero {
                 Rectangle().fill(Color(hex: 0xE4F9C7)).frame(height: 2)
@@ -160,6 +164,32 @@ struct ComposerView: View {
     }
 
     // MARK: - Панель записи
+
+    /// Кружок-превью: показывает, что снимает камера, с кнопкой переворота камеры.
+    private func videoNotePreview(_ layer: AVCaptureVideoPreviewLayer, _ p: Palette) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            CameraPreviewView(layer: layer)
+                .frame(width: 200, height: 200)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(recorder.isCancelling ? Color.gray : p.accent, lineWidth: 3))
+            Button {
+                recorder.switchCamera()
+            } label: {
+                Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Color.black.opacity(0.65)))
+                    .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .offset(x: 2, y: 2)
+            .accessibilityLabel(Text("Перевернуть камеру"))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 10)
+        .padding(.bottom, 4)
+    }
 
     private func recordingBar(_ p: Palette) -> some View {
         let textColor = p.isAero ? Color(hex: 0x083A15) : p.fg
@@ -402,5 +432,46 @@ struct ComposerView: View {
             toast = "Не удалось открыть файл"
         }
         importing = false
+    }
+}
+
+/// Слой превью AVCaptureVideoPreviewLayer внутри SwiftUI.
+private struct CameraPreviewView: UIViewRepresentable {
+    let layer: AVCaptureVideoPreviewLayer
+
+    final class HostView: UIView {
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            sublayers?.forEach { $0.frame = bounds }
+        }
+    }
+
+    final class Coordinator {
+        let layer: AVCaptureVideoPreviewLayer
+        init(layer: AVCaptureVideoPreviewLayer) { self.layer = layer }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(layer: layer) }
+
+    func makeUIView(context: Context) -> HostView {
+        let view = HostView()
+        view.backgroundColor = .black
+        layer.videoGravity = .resizeAspectFill
+        layer.frame = view.bounds
+        view.layer.addSublayer(layer)
+        return view
+    }
+
+    func updateUIView(_ uiView: HostView, context: Context) {
+        if layer.superlayer !== uiView.layer {
+            uiView.layer.addSublayer(layer)
+        }
+        layer.frame = uiView.bounds
+    }
+
+    static func dismantleUIView(_ uiView: HostView, coordinator: Coordinator) {
+        if coordinator.layer.superlayer === uiView.layer {
+            coordinator.layer.removeFromSuperlayer()
+        }
     }
 }

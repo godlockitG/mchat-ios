@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import AVFoundation
 
 enum RecMode {
     case voice
@@ -16,6 +17,16 @@ final class ComposerRecorder: ObservableObject {
     @Published var isLocked = false
     @Published var isCancelling = false
     @Published var seconds = 0
+    /// Превью камеры во время записи кружка и текущая камера (для кнопки переворота).
+    @Published private(set) var previewLayer: AVCaptureVideoPreviewLayer?
+    @Published private(set) var cameraIsFront = true
+
+    /// Кнопка переворота камеры на превью кружка.
+    func switchCamera() {
+        guard let vr = video else { return }
+        vr.switchCamera()
+        cameraIsFront.toggle()
+    }
 
     /// Готовый файл записи (voice-*.m4a / circle-*.mp4).
     var onFinished: ((PickedFile) -> Void)?
@@ -190,6 +201,8 @@ final class ComposerRecorder: ObservableObject {
         video = rec
         recordKind = .video
         recordFile = nil
+        previewLayer = rec.previewLayer
+        cameraIsFront = true
         isRecording = true
         startTimer()
         rec.start { [weak self, weak rec] result in
@@ -197,6 +210,7 @@ final class ComposerRecorder: ObservableObject {
             guard let self = self, let rec = rec, self.video === rec, self.isRecording, self.recordKind == .video else { return }
             self.stopTimer()
             self.video = nil
+            self.previewLayer = nil
             self.isRecording = false
             self.isLocked = false
             self.isCancelling = false
@@ -228,6 +242,7 @@ final class ComposerRecorder: ObservableObject {
 
     func cancel() {
         stopTimer()
+        previewLayer = nil
         isRecording = false
         isLocked = false
         isCancelling = false
@@ -252,6 +267,7 @@ final class ComposerRecorder: ObservableObject {
 
     private func finish(send: Bool) {
         stopTimer()
+        previewLayer = nil
         isRecording = false
         isLocked = false
         isCancelling = false

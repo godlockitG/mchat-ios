@@ -122,14 +122,18 @@ final class VoiceRecorder {
     }
 }
 
-/// Запись видеосообщения-«кружка»: AVCaptureSession (фронтальная камера + микрофон)
+/// Запись видеосообщения-«кружка»: AVCaptureSession (камера + микрофон)
 /// + AVAssetWriter → MP4 (H.264/AAC), имя файла circle-<ts>.mp4.
+/// Смена фронтальной/основной камеры доступна во время записи.
 final class VideoNoteRecorder: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
+    let previewLayer = AVCaptureVideoPreviewLayer()
     private let session = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "ru.now28.mchat.videonote.session")
     private let writerQueue = DispatchQueue(label: "ru.now28.mchat.videonote.writer")
     private let videoOutput = AVCaptureVideoDataOutput()
     private let audioOutput = AVCaptureAudioDataOutput()
+    private var cameraInput: AVCaptureDeviceInput?
+    private var cameraPosition: AVCaptureDevice.Position = .front
     private var writer: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
     private var audioInput: AVAssetWriterInput?
@@ -137,6 +141,54 @@ final class VideoNoteRecorder: NSObject, AVCaptureVideoDataOutputSampleBufferDel
     private var sessionStarted = false
     private var recording = false
     private var cancelled = false
+
+    override init() {
+        super.init()
+        previewLayer.session = session
+        previewLayer.videoGravity = .resizeAspectFill
+    }
+
+    /// Переключение камеры во время записи (фронтальная ↔ основная).
+    func switchCamera() {
+        sessionQueue.async { [weak self] in
+            guard let self = self, self.session.isRunning else { return }
+            let target: AVCaptureDevice.Position = self.cameraPosition == .front ? .back : .front
+            guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: target)
+                ?? AVCaptureDevice.default(for: .video),
+                let newInput = try? AVCaptureDeviceInput(device: device) else { return }
+            let oldInput = self.cameraInput
+            self.session.beginConfiguration()
+            if let oldInput = oldInput { self.session.removeInput(oldInput) }
+            if self.session.canAddInput(newInput) {
+                self.session.addInput(newInput)
+                self.cameraInput = newInput
+                self.cameraPosition = target
+                self.applyConnections()
+                self.session.commitConfiguration()
+                let mirrored = target == .front
+                DispatchQueue.main.async {
+                    if let c = self.previewLayer.connection {
+                        if c.isVideoOrientationSupported { c.videoOrientation = .portrait }
+                        if c.isVideoMirroringSupported { c.isVideoMirrored = mirrored }
+                    }
+                }
+            } else {
+                if let oldInput = oldInput { self.session.addInput(oldInput) }
+                self.session.commitConfiguration()
+            }
+        }
+    }
+
+    private func applyConnections() {
+        if let conn = videoOutput.connection(with: .video) {
+            if conn.isVideoOrientationSupported { conn.videoOrientation = .portrait }
+            if conn.isVideoMirroringSupported { conn.isVideoMirrored = cameraPosition == .front }
+        }
+        if let c = previewLayer.connection {
+            if c.isVideoOrientationSupported { c.videoOrientation = .portrait }
+            if c.isVideoMirroringSupported { c.isVideoMirrored = cameraPosition == .front }
+        }
+    }
 
     /// Запуск записи. completion вызывается на главном потоке.
     func start(completion: @escaping (Result<Void, Error>) -> Void) {
@@ -172,21 +224,25 @@ final class VideoNoteRecorder: NSObject, AVCaptureVideoDataOutputSampleBufferDel
         try? audioSession.setActive(true)
         session.beginConfiguration()
         session.sessionPreset = .medium
-        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
-            ?? AVCaptureDevice.default(for: .video) else {
-            session.commitConfiguration()
-            throw RecorderError.cameraUnavailable
-        }
-        let videoIn = try AVCaptureDeviceInput(device: device)
-        guard session.canAddInput(videoIn) else {
-            session.commitConfiguration()
-            throw RecorderError.setupFailed("Не удалось добавить камеру")
-        }
-        session.addInput(videoIn)
-        if let mic = AVCaptureDevice.default(for: .audio),
-           let audioIn = try? AVCaptureDeviceInput(device: mic),
-           session.canAddInput(audioIn) {
-            session.addInput(audioIn)
+        if session.inputs.isEmpty {
+            guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: cameraPosition)
+                ?? AVCaptureDevice.default(for: .video) else {
+                session.commitConfiguration()
+                throw RecorderError.cameraUnavailable
+            }
+            cameraPosition = device.position
+            let videoIn = try AVCaptureDeviceInput(device: device)
+            guard session.canAddInput(videoIn) else {
+                session.commitConfiguration()
+                throw RecorderError.setupFailed("Не удалось добавить камеру")
+            }
+            session.addInput(videoIn)
+            cameraInput = videoIn
+            if let mic = AVCaptureDevice.default(for: .audio),
+               let audioIn = try? AVCaptureDeviceInput(device: mic),
+               session.canAddInput(audioIn) {
+                session.addInput(audioIn)
+            }
         }
         videoOutput.alwaysDiscardsLateVideoFrames = true
         videoOutput.videoSettings = [
@@ -202,14 +258,7 @@ final class VideoNoteRecorder: NSObject, AVCaptureVideoDataOutputSampleBufferDel
         if session.canAddOutput(audioOutput) {
             session.addOutput(audioOutput)
         }
-        if let conn = videoOutput.connection(with: .video) {
-            if conn.isVideoOrientationSupported {
-                conn.videoOrientation = .portrait
-            }
-            if conn.isVideoMirroringSupported {
-                conn.isVideoMirrored = true
-            }
-        }
+        applyConnections()
         session.commitConfiguration()
     }
 

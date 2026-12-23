@@ -293,11 +293,6 @@ struct SettingsView: View {
     @ViewBuilder
     private func footerCard(_ p: Palette) -> some View {
         SettingsCard {
-            GhostButton(title: "Админ-панель", systemImage: "safari", fillWidth: true) {
-                if let url = URL(string: BASE_URL + "/messenger/admin") {
-                    UIApplication.shared.open(url)
-                }
-            }
             GhostButton(title: "Выйти из аккаунта", systemImage: "rectangle.portrait.and.arrow.right",
                         danger: true, fillWidth: true) {
                 showLogout = true
