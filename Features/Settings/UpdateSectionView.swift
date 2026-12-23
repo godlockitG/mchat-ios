@@ -134,9 +134,12 @@ struct UpdateSectionView: View {
                     throw NSError(domain: "Updater", code: 0,
                                    userInfo: [NSLocalizedDescriptionKey: "SHA-256 файла не совпадает с манифестом"])
                 }
-                let path = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("mchat-update-\(info.versionCode).ipa")
+                let dir = FileManager.default.urls(for: .documentDirectory,
+                                                   in: .userDomainMask).first
+                    ?? FileManager.default.temporaryDirectory
+                let path = dir.appendingPathComponent("MChat-\(info.versionName).ipa")
                 try data.write(to: path)
+                note = "IPA сохранён в Documents (\(path.lastPathComponent)); передайте его в Sideloadly или сохраните через share sheet."
                 presentShareSheet(path: path, versionName: info.versionName)
             } catch {
                 self.error = error.localizedDescription
