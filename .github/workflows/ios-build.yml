@@ -36,7 +36,7 @@ concurrency:
 
 jobs:
   test-and-unsigned:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -87,7 +87,7 @@ jobs:
 
   signed-ipa:
     needs: test-and-unsigned
-    runs-on: macos-15
+    runs-on: macos-15-intel
     env:
       BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
       P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
