@@ -1,0 +1,24 @@
+.DS_Store
+build/
+DerivedData/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+xcuserdata/
+*.xcuserstate
+.swiftpm/
+
+# секреты подписи и артефакты сборки — не коммитить
+*.p12
+*.mobileprovision
+*.cer
+*.csr
+*.key
+*.b64
+dist/*.ipa
+dist/Payload/
+
+dist/tools/
+
+# ????????? ??????? ? ??????
+*.ipa
+*.zip

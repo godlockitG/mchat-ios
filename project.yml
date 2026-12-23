@@ -1,0 +1,72 @@
+name: MChat
+options:
+  bundleIdPrefix: ru.now28
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  developmentLanguage: ru
+  groupSortPosition: top
+
+# Сторонние зависимости — только для анимированных WebP/GIF (UIKit не умеет WebP).
+# Версии зафиксированы точно; см. README, раздел «Зависимости».
+packages:
+  SDWebImageSwiftUI:
+    url: https://github.com/SDWebImage/SDWebImageSwiftUI
+    exactVersion: 2.2.6
+  SDWebImageWebPCoder:
+    url: https://github.com/SDWebImage/SDWebImageWebPCoder
+    exactVersion: 0.14.6
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+targets:
+  MChat:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: App
+      - path: Core
+      - path: Features
+      - path: Resources
+        excludes:
+          - Info.plist
+    dependencies:
+      - package: SDWebImageSwiftUI
+      - package: SDWebImageWebPCoder
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ru.now28.mchat
+        PRODUCT_NAME: MChat
+        INFOPLIST_FILE: Resources/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "3.2"
+        CURRENT_PROJECT_VERSION: "15"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_STRICT_CONCURRENCY: minimal
+        # DEVELOPMENT_TEAM задайте в Xcode (Signing & Capabilities) или здесь.
+    scheme:
+      testTargets:
+        - MChatTests
+      gatherCoverageData: true
+
+  MChatTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Tests
+    dependencies:
+      - target: MChat
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ru.now28.mchat.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/MChat.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/MChat"
+        BUNDLE_LOADER: "$(TEST_HOST)"

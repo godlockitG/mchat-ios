@@ -1,0 +1,195 @@
+name: iOS build (IPA)
+
+# Сборка нативного iOS-приложения на macOS-раннере GitHub Actions.
+# На Linux-хосте Xcode недоступен, поэтому компиляция и подпись выполняются здесь,
+# а готовый .ipa затем ставится на iPhone с Linux-ПК по USB (scripts/install-ios-usb.sh).
+#
+# Обязательные секреты (Settings → Secrets and variables → Actions) для подписанного IPA:
+#   BUILD_CERTIFICATE_BASE64   — .p12 (сертификат Apple Development + приватный ключ) в base64
+#   P12_PASSWORD               — пароль от .p12
+#   MOBILEPROVISION_BASE64     — профиль provisioning (.mobileprovision) в base64
+#   PROVISIONING_PROFILE_SPECIFIER — имя профиля (как в developer.apple.com)
+#   DEVELOPMENT_TEAM           — Team ID (10 символов)
+#   KEYCHAIN_PASSWORD          — любой пароль для временной связки ключей
+# Необязательные переменные репозитория (Settings → Variables):
+#   BUNDLE_ID (по умолчанию ru.now28.mchat), SIGN_IDENTITY (Apple Development / Apple Distribution)
+#
+# Job test-and-unsigned работает всегда (компиляция + unit-тесты + неподписанный IPA).
+# Job signed-ipa собирает подписанный IPA, только если секреты заданы. См. INSTALL.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      export_method:
+        description: "Метод экспорта IPA"
+        type: choice
+        default: development
+        options:
+          - development
+          - ad-hoc
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-unsigned:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          ls -la MChat.xcodeproj
+
+      - name: Unit tests on iPhone Simulator
+        run: |
+          set -euo pipefail
+          UDID=$(xcrun simctl list devices available | grep -E "^[[:space:]]+iPhone" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' || true)
+          echo "Simulator UDID: ${UDID:-<none>}"
+          if [ -z "${UDID:-}" ]; then
+            echo "Доступный симулятор iPhone не найден — собираем без тестов"
+            xcodebuild -project MChat.xcodeproj -scheme MChat -destination 'generic/platform=iOS Simulator' build
+            exit 0
+          fi
+          xcodebuild -project MChat.xcodeproj -scheme MChat \
+            -destination "platform=iOS Simulator,id=$UDID" test
+
+      - name: Build unsigned IPA (diagnostics / re-sign elsewhere)
+        run: |
+          set -euo pipefail
+          xcodebuild -project MChat.xcodeproj -scheme MChat -configuration Release -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          rm -rf dist/Payload dist/MChat-unsigned.ipa
+          mkdir -p dist/Payload
+          cp -R build/Build/Products/Release-iphoneos/MChat.app dist/Payload/
+          (cd dist && zip -qry MChat-unsigned.ipa Payload && rm -rf Payload)
+          ls -lh dist/MChat-unsigned.ipa
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: MChat-unsigned-ipa
+          path: dist/MChat-unsigned.ipa
+          if-no-files-found: error
+
+  signed-ipa:
+    needs: test-and-unsigned
+    runs-on: macos-15
+    env:
+      BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+      P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+      MOBILEPROVISION_BASE64: ${{ secrets.MOBILEPROVISION_BASE64 }}
+      PROVISIONING_PROFILE_SPECIFIER: ${{ secrets.PROVISIONING_PROFILE_SPECIFIER }}
+      DEVELOPMENT_TEAM: ${{ secrets.DEVELOPMENT_TEAM }}
+      KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+      BUNDLE_ID: ${{ vars.BUNDLE_ID || 'ru.now28.mchat' }}
+      SIGN_IDENTITY: ${{ vars.SIGN_IDENTITY || 'Apple Development' }}
+      EXPORT_METHOD: ${{ inputs.export_method || 'development' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check signing secrets
+        id: check
+        run: |
+          set -euo pipefail
+          if [ -n "${BUILD_CERTIFICATE_BASE64:-}" ] && [ -n "${MOBILEPROVISION_BASE64:-}" ] \
+             && [ -n "${PROVISIONING_PROFILE_SPECIFIER:-}" ] && [ -n "${DEVELOPMENT_TEAM:-}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Секреты подписи заданы — собираем подписанный IPA"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Секреты подписи не заданы — подписанный IPA не собирается. Инструкция: INSTALL.md"
+          fi
+
+      - name: Install XcodeGen
+        if: steps.check.outputs.enabled == 'true'
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        if: steps.check.outputs.enabled == 'true'
+        run: xcodegen generate
+
+      - name: Import certificate and provisioning profile
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          CERT_P12="$RUNNER_TEMP/build_certificate.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o "$CERT_P12"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_P12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          echo -n "$MOBILEPROVISION_BASE64" | base64 --decode -o "$RUNNER_TEMP/profile.mobileprovision"
+          cp "$RUNNER_TEMP/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$PROVISIONING_PROFILE_SPECIFIER.mobileprovision"
+
+      - name: Archive and export signed IPA
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>${EXPORT_METHOD}</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>teamID</key><string>${DEVELOPMENT_TEAM}</string>
+            <key>stripSwiftSymbols</key><true/>
+            <key>compileBitcode</key><false/>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>${BUNDLE_ID}</key><string>${PROVISIONING_PROFILE_SPECIFIER}</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -project MChat.xcodeproj -scheme MChat -configuration Release -sdk iphoneos \
+            -archivePath "$RUNNER_TEMP/MChat.xcarchive" archive \
+            DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" \
+            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="$SIGN_IDENTITY" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROVISIONING_PROFILE_SPECIFIER" \
+            OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN_PATH"
+
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/MChat.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+
+          rm -rf dist
+          mkdir -p dist
+          cp "$RUNNER_TEMP/export/MChat.ipa" dist/MChat.ipa
+          ls -lh dist/MChat.ipa
+
+      - name: Upload signed IPA
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MChat-signed-ipa
+          path: dist/MChat.ipa
+          if-no-files-found: error
+
+      - name: Cleanup keychain
+        if: always() && steps.check.outputs.enabled == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" || true
